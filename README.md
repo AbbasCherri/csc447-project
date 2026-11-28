@@ -18,7 +18,6 @@ src/
   pthreads/     sched_pthreads.c   Project 5: Pthreads scheduling
 tools/          gen_ppm.c          Synthetic test-image generator
 docs/           PARALLEL.md        Details on the parallel programs
-                index.html         Project page
 Makefile
 ```
 
