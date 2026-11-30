@@ -12,60 +12,43 @@ src/
                   then `resize_rgb` and `filter_rgb`)
     api.c         Buffer interface
     studio.h      Public header
-    ppm_io.[ch]   PPM load/save and checksum
-  sequential/   reference.c        Sequential reference runner
+    ppm_io.[ch]   PPM load/save, checksum, portable make_dir
+    variants.[ch] Project 4 variant definition shared by both versions
+  sequential/   seq_variants.c     Project 4 sequential program (no OpenMP)
+                reference.c        Instructor reference runner (unchanged)
   openmp/       omp_variants.c     Project 4: OpenMP tasks
-  pthreads/     sched_pthreads.c   Project 5: Pthreads scheduling
-tools/          gen_ppm.c          Synthetic test-image generator
-docs/           PARALLEL.md        Details on the parallel programs
-Makefile
+  pthreads/     sched_pthreads.c   Extra: Pthreads job scheduling
+tests/          check_app4.c       dataset.json app4 conformance test
+tools/          gen_ppm.c, prepare_inputs.py, check.py
+bench/          run_experiments.py Experiments -> results/
+results/        results.csv, results.md, plots
+README.txt      Submission README (dependencies, exact commands, reproduction)
 ```
 
-Build outputs go to `build/`; run outputs go to `run_out/` (both git-ignored).
+Build outputs go to `build/`, inputs to `inputs/`, run outputs to `run_out/` (all git-ignored).
 
-## Build
+## Quick start
 
-Requires a C compiler (gcc/clang) with OpenMP and pthreads, on Linux/WSL.
+Needs gcc with OpenMP and Python 3 with Pillow + matplotlib. On Windows use
+`mingw32-make` (MSYS2 UCRT64 gcc) instead of `make`.
 
 ```sh
-make          # builds everything into build/
-make clean
+make            # build everything into build/
+make inputs     # convert Creative Space PNGs + generate synthetic sources into inputs/
+make check      # correctness: dataset.json app4 pixels, omp == sequential, seq files == omp files
+make run THREADS=6 VARIANTS=12
+make bench      # full experiments -> results/
 ```
 
-Manual build of just the reference:
+Programs:
 
 ```sh
-cc -Isrc/common -std=c17 -D_POSIX_C_SOURCE=200809L -O2 -ffp-contract=off \
-   src/common/image.c src/common/api.c src/common/ppm_io.c \
-   src/sequential/reference.c -lm -o reference
+build/seq_variants OUTDIR VARIANTS in1.ppm [in2.ppm ...]
+build/omp_variants OUTDIR THREADS VARIANTS in1.ppm [in2.ppm ...]   # REPS=n env, medians
 ```
 
-A C++ alternative with the same sequential algorithms is also accepted by the course.
-
-## Run
-
-Generate inputs, run sequential and parallel versions, and print a comparison:
-
-```sh
-make run [IMAGES=4 WIDTH=1600 HEIGHT=1200 THREADS=4 VARIANTS=12]
-make run INPUTS="a.ppm b.ppm"      # use your own images
-```
-
-Or run programs directly:
-
-```sh
-build/gen_ppm W H SEED out.ppm
-mkdir outputs
-build/reference outputs input.ppm [input2.ppm ...]
-build/omp_variants OUTDIR THREADS VARIANTS in1.ppm [in2.ppm ...]
-build/sched_pthreads OUTDIR P in1.ppm [in2.ppm ...]
-```
-
-The reference processes sources/variants sequentially and measures the full
-load-to-save interval. Edit the recipe in `src/sequential/reference.c` to match
-your experiment. Inputs must be binary RGB PPM (P6); convert PNG/JPEG with Pillow
-or another image library. See [docs/PARALLEL.md](docs/PARALLEL.md) for the
-parallel programs.
+See [README.txt](README.txt) for full details and [docs/PARALLEL.md](docs/PARALLEL.md) for the
+parallel design.
 
 ## Algorithm conventions
 

@@ -1,192 +1,178 @@
 /* Project 4 - Parallel image generation with OpenMP tasks.
  *
  * Usage: omp_variants OUTDIR THREADS VARIANTS INPUT1.ppm [INPUT2.ppm ...]
+ *   THREADS : OpenMP team size (num_threads clause).
  *   VARIANTS: variants per source image, 1..60 (>= 12 for the assignment).
- *   Env REPS (default 3): repetitions; the best time of each mode is reported.
+ *   Env REPS (default 5): repetitions of each mode; MEDIAN times are reported.
  *
  * Runs the sequential generator and the task-based generator on the same inputs and
- * recipes, checks that every output is bit-identical, and prints the timing.
- * Files:  OUTDIR/seq/out-SSS-VVV.ppm   OUTDIR/omp/out-SSS-VVV.ppm   OUTDIR/omp/manifest.csv
+ * recipes (alternating, REPS times each), then - outside the timed interval - reloads every
+ * saved file, checks that each parallel output is bit-identical to the sequential one, and
+ * prints median time, speedup, throughput and how many tasks each thread ran.
+ * Files: OUTDIR/seq/out-SSS-VVV.ppm  OUTDIR/omp/out-SSS-VVV.ppm  OUTDIR/{seq,omp}/manifest.csv
+ * Variant parameters: see src/common/variants.h.
  *
- * Variant parameters are a pure function of the variant index (deterministic):
- *   width      = {160,320,640}[v % 3]              output size (aspect preserved)
- *   brightness = ((v % 4) - 1) * 20                -20, 0, 20, 40
- *   effect     = {none, gaussian, sharpen, grayscale, box blur}[v % 5]
- * (v%3, v%4, v%5) is unique for v < 60, so all variants are distinct.
- *
- * Parallel design: ONE parallel region; the single thread loads each source and spawns
- * one task per variant, then taskwait. Tasks share the read-only source image and write
- * to their own Variant record plus their own output buffer (allocated by
- * studio_image_process), so no locking is needed. */
+ * Parallel design: ONE parallel region; a single thread loads each source and creates one
+ * task per variant (firstprivate copies of the source pointer and the variant slot), then
+ * taskwait. Tasks share the read-only source images and write only to their own Variant
+ * record and their own output buffer (allocated by studio_image_process), so no locks are
+ * needed. Sources are freed only after taskwait, when no task can still be reading them. */
 
 #include "ppm_io.h"
+#include "variants.h"
 
 #include <omp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
-#define MAX_VARIANTS 60
-
-static const int WIDTHS[3] = {160, 320, 640};
-static const int EFFECT_CODE[5] = {0, 1, 2, 3, 4}; /* filters[0] codes; 0 = no filter */
-static const char *EFFECT_NAME[5] = {"none", "gaussian", "sharpen", "grayscale", "boxblur"};
-
-typedef struct {
-    int source, variant;       /* 0-based indices */
-    int width, brightness, effect;
-    int out_w, out_h;
-    int status;                /* 0 = ok */
-    uint64_t hash;             /* FNV-1a of the produced pixels */
-    char file[4096];           /* unique output filename */
-} Variant;
-
-static void make_params(Variant *p, int source, int v, const char *dir) {
-    p->source = source;
-    p->variant = v;
-    p->width = WIDTHS[v % 3];
-    p->brightness = ((v % 4) - 1) * 20;
-    p->effect = v % 5;
-    p->status = 0;
-    p->hash = 0;
-    snprintf(p->file, sizeof(p->file), "%s/out-%03d-%03d.ppm", dir, source + 1, v + 1);
-}
-
-/* Generates one variant. Reads `src` only; owns its result buffer. Thread-safe. */
-static void generate(const StudioImage *src, Variant *p) {
-    StudioOptions o = studio_options_default();
-    o.resize_width = p->width;
-    o.brightness = p->brightness;
-    o.filters[0] = EFFECT_CODE[p->effect];
-
-    StudioImage out = {0};
-    int st = studio_image_process(src->pixels, src->width, src->height, &o, 1, &out);
-    if (!st) {
-        p->out_w = out.width;
-        p->out_h = out.height;
-        p->hash = ppm_hash(&out);
-        st = ppm_save(p->file, &out);
-    }
-    p->status = st;
-    studio_image_free(&out);
-}
-
-/* Both modes time the same interval: first load -> last save. */
-static double run_sequential(char **inputs, int n_src, int nv, const char *dir, Variant *vars) {
-    double t0 = studio_clock_ms();
-    for (int s = 0; s < n_src; ++s) {
-        StudioImage src;
-        if (ppm_load(inputs[s], &src)) {
-            fprintf(stderr, "Cannot load %s\n", inputs[s]);
-            exit(1);
-        }
-        for (int v = 0; v < nv; ++v) {
-            Variant *p = &vars[s * nv + v];
-            make_params(p, s, v, dir);
-            generate(&src, p);
-        }
-        studio_image_free(&src);
-    }
-    return studio_clock_ms() - t0;
-}
-
-static double run_tasks(char **inputs, int n_src, int nv, const char *dir, Variant *vars,
-                        int threads) {
+/* Timed from before the first load to after the last save (taskwait). */
+static double run_tasks(char **inputs, int n_src, int nv, Variant *vars, int threads,
+                        int *failed_src) {
     StudioImage *srcs = calloc((size_t)n_src, sizeof(StudioImage));
-    int load_failed = 0;
+    if (!srcs) {
+        *failed_src = 0;
+        return 0;
+    }
+    int load_failed = -1;
     double t0 = studio_clock_ms();
 
 #pragma omp parallel num_threads(threads)
 #pragma omp single
     {
-        for (int s = 0; s < n_src && !load_failed; ++s) {
+        for (int s = 0; s < n_src; ++s) {
             if (ppm_load(inputs[s], &srcs[s])) {
-                load_failed = s + 1;
+                load_failed = s;
                 break;
             }
-            const StudioImage *src = &srcs[s]; /* shared, read-only after this point */
+            const StudioImage *src = &srcs[s]; /* shared, read-only from here on */
             for (int v = 0; v < nv; ++v) {
-                Variant *p = &vars[s * nv + v]; /* private slot for this task's results */
-                make_params(p, s, v, dir);
+                Variant *p = &vars[(size_t)s * nv + v]; /* this task's private result slot */
 #pragma omp task firstprivate(src, p)
-                generate(src, p);
+                {
+                    p->thread = omp_get_thread_num();
+                    variant_generate(src, p);
+                }
             }
         }
-#pragma omp taskwait /* all variants of all sources are finished past this point */
+#pragma omp taskwait /* every variant of every source is saved past this point */
     }
 
     double ms = studio_clock_ms() - t0;
-    if (load_failed) {
-        fprintf(stderr, "Cannot load %s\n", inputs[load_failed - 1]);
-        exit(1);
-    }
     for (int s = 0; s < n_src; ++s)
         studio_image_free(&srcs[s]);
     free(srcs);
+    *failed_src = load_failed;
     return ms;
 }
 
 int main(int argc, char **argv) {
     if (argc < 5) {
-        fprintf(stderr, "Usage: omp_variants OUTDIR THREADS VARIANTS INPUT1.ppm [INPUT2.ppm ...]\n");
+        fprintf(stderr,
+                "Usage: omp_variants OUTDIR THREADS VARIANTS INPUT1.ppm [INPUT2.ppm ...]\n");
         return 1;
     }
     const char *outdir = argv[1];
     int threads = atoi(argv[2]), nv = atoi(argv[3]);
     int n_src = argc - 4;
     char **inputs = argv + 4;
-    if (threads < 1 || nv < 1 || nv > MAX_VARIANTS) {
-        fprintf(stderr, "THREADS must be >= 1 and VARIANTS in 1..%d\n", MAX_VARIANTS);
+    if (threads < 1 || threads > 256 || nv < 1 || nv > MAX_VARIANTS) {
+        fprintf(stderr, "THREADS must be 1..256 and VARIANTS 1..%d\n", MAX_VARIANTS);
         return 1;
     }
-    int reps = getenv("REPS") ? atoi(getenv("REPS")) : 3;
+    int reps = getenv("REPS") ? atoi(getenv("REPS")) : 5;
     if (reps < 1)
         reps = 1;
 
-    char seq_dir[4096], omp_dir[4096];
+    /* ---- One-time setup, excluded from both timings ---- */
+    char seq_dir[1024], omp_dir[1024];
     snprintf(seq_dir, sizeof seq_dir, "%s/seq", outdir);
     snprintf(omp_dir, sizeof omp_dir, "%s/omp", outdir);
-    mkdir(outdir, 0777);
-    mkdir(seq_dir, 0777);
-    mkdir(omp_dir, 0777);
-
+    if (make_dir(outdir) || make_dir(seq_dir) || make_dir(omp_dir)) {
+        fprintf(stderr, "Cannot create output directories under %s\n", outdir);
+        return 1;
+    }
     size_t total = (size_t)n_src * nv;
     Variant *seq = calloc(total, sizeof(Variant)), *par = calloc(total, sizeof(Variant));
+    double *t_seq = calloc((size_t)reps, sizeof(double)), *t_par = calloc((size_t)reps, sizeof(double));
+    if (!seq || !par || !t_seq || !t_par)
+        return 1;
 
-    double best_seq = 1e300, best_par = 1e300;
+    /* ---- Measurements: alternate modes so both see the same machine conditions ---- */
     for (int r = 0; r < reps; ++r) {
-        double t = run_sequential(inputs, n_src, nv, seq_dir, seq);
-        if (t < best_seq)
-            best_seq = t;
-        t = run_tasks(inputs, n_src, nv, omp_dir, par, threads);
-        if (t < best_par)
-            best_par = t;
+        int failed;
+        variants_init(seq, n_src, nv, seq_dir);
+        t_seq[r] = variants_run_sequential(inputs, n_src, nv, seq, &failed);
+        if (failed >= 0) {
+            fprintf(stderr, "Cannot load %s\n", inputs[failed]);
+            return 1;
+        }
+        variants_init(par, n_src, nv, omp_dir);
+        t_par[r] = run_tasks(inputs, n_src, nv, par, threads, &failed);
+        if (failed >= 0) {
+            fprintf(stderr, "Cannot load %s\n", inputs[failed]);
+            return 1;
+        }
     }
 
-    int bad = 0;
+    /* ---- Correctness check, outside the timed interval ---- */
+    int bad = variants_verify(seq, total) + variants_verify(par, total);
     for (size_t i = 0; i < total; ++i)
-        if (seq[i].status || par[i].status || seq[i].hash != par[i].hash ||
-            seq[i].out_w != par[i].out_w || seq[i].out_h != par[i].out_h)
+        if (seq[i].hash != par[i].hash || seq[i].out_w != par[i].out_w ||
+            seq[i].out_h != par[i].out_h)
             ++bad;
 
-    char manifest[4096];
+    char manifest[1100];
+    snprintf(manifest, sizeof manifest, "%s/manifest.csv", seq_dir);
+    variants_write_manifest(manifest, seq, total);
     snprintf(manifest, sizeof manifest, "%s/manifest.csv", omp_dir);
-    FILE *m = fopen(manifest, "w");
-    if (m) {
-        fprintf(m, "file,source,variant,out_width,out_height,brightness,effect,hash\n");
-        for (size_t i = 0; i < total; ++i)
-            fprintf(m, "%s,%d,%d,%d,%d,%d,%s,%016llx\n", par[i].file, par[i].source + 1,
-                    par[i].variant + 1, par[i].out_w, par[i].out_h, par[i].brightness,
-                    EFFECT_NAME[par[i].effect], (unsigned long long)par[i].hash);
-        fclose(m);
+    variants_write_manifest(manifest, par, total);
+
+    /* ---- Report ---- */
+    StudioImage first;
+    int src_w = 0, src_h = 0;
+    if (!ppm_load(inputs[0], &first)) {
+        src_w = first.width;
+        src_h = first.height;
+        studio_image_free(&first);
+    }
+    double ms_seq = median_of(t_seq, reps), ms_par = median_of(t_par, reps);
+    double tput_seq = total / (ms_seq / 1000.0), tput_par = total / (ms_par / 1000.0);
+    double min_s = t_seq[0], max_s = t_seq[0], min_p = t_par[0], max_p = t_par[0];
+    for (int r = 1; r < reps; ++r) {
+        min_s = t_seq[r] < min_s ? t_seq[r] : min_s;
+        max_s = t_seq[r] > max_s ? t_seq[r] : max_s;
+        min_p = t_par[r] < min_p ? t_par[r] : min_p;
+        max_p = t_par[r] > max_p ? t_par[r] : max_p;
     }
 
-    printf("sources=%d variants/source=%d outputs=%zu threads=%d | seq %.1f ms | omp tasks %.1f ms | "
-           "speedup %.2fx | %s\n",
-           n_src, nv, total, threads, best_seq, best_par, best_seq / best_par,
-           bad ? "MISMATCH" : "outputs identical");
+    printf("sources=%d (first %dx%d) variants/source=%d outputs=%zu threads=%d reps=%d\n", n_src,
+           src_w, src_h, nv, total, threads, reps);
+    printf("  sequential : median %9.1f ms (min %.1f, max %.1f)  %8.2f variants/s\n", ms_seq,
+           min_s, max_s, tput_seq);
+    printf("  omp tasks  : median %9.1f ms (min %.1f, max %.1f)  %8.2f variants/s\n", ms_par,
+           min_p, max_p, tput_par);
+    printf("  speedup (median seq / median par) = %.2fx   efficiency = %.0f%%\n", ms_seq / ms_par,
+           100.0 * ms_seq / ms_par / threads);
+
+    int *per_thread = calloc((size_t)threads, sizeof(int));
+    if (per_thread) {
+        for (size_t i = 0; i < total; ++i)
+            if (par[i].thread >= 0 && par[i].thread < threads)
+                per_thread[par[i].thread]++;
+        printf("  tasks per thread (last rep):");
+        for (int t = 0; t < threads; ++t)
+            printf(" %d", per_thread[t]);
+        printf("\n");
+        free(per_thread);
+    }
+    printf("  check: %s\n", bad ? "MISMATCH" : "all outputs identical to sequential");
+    printf("RESULT,%d,%d,%d,%d,%d,%d,%.3f,%.3f,%.4f,%.3f,%.3f,%s\n", n_src, src_w, src_h, nv,
+           threads, reps, ms_seq, ms_par, ms_seq / ms_par, tput_seq, tput_par, bad ? "FAIL" : "OK");
+
     free(seq);
     free(par);
+    free(t_seq);
+    free(t_par);
     return bad ? 2 : 0;
 }

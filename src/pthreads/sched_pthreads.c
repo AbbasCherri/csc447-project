@@ -20,7 +20,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 typedef struct {
     const char *input;
@@ -172,10 +171,10 @@ int main(int argc, char **argv) {
 
     static const char *names[3] = {"sequential", "fixed", "dynamic"};
     char dirs[3][4096];
-    mkdir(outdir, 0777);
+    make_dir(outdir);
     for (int m = 0; m < 3; ++m) {
         snprintf(dirs[m], sizeof dirs[m], "%s/%s", outdir, names[m]);
-        mkdir(dirs[m], 0777);
+        make_dir(dirs[m]);
     }
 
     Job *jobs[3];

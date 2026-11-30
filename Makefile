@@ -1,55 +1,68 @@
 CC      ?= cc
 CFLAGS  ?= -Isrc/common -std=c17 -D_POSIX_C_SOURCE=200809L -O2 -ffp-contract=off -Wall -Wextra
 CORE    := src/common/image.c src/common/api.c src/common/ppm_io.c
+VARCORE := $(CORE) src/common/variants.c
+HDRS    := $(wildcard src/common/*.h)
 BIN     := build
 
-all: $(BIN)/reference $(BIN)/omp_variants $(BIN)/sched_pthreads $(BIN)/gen_ppm
+# Native Windows (MSYS2/MinGW gcc) produces .exe files; Linux/WSL does not.
+ifeq ($(OS),Windows_NT)
+EXE     := .exe
+PYTHON  ?= python
+THREADS ?= $(NUMBER_OF_PROCESSORS)
+else
+EXE     :=
+PYTHON  ?= python3
+THREADS ?= $(shell nproc)
+endif
+
+PROGS := reference seq_variants omp_variants sched_pthreads gen_ppm check_app4
+all: $(addprefix $(BIN)/,$(addsuffix $(EXE),$(PROGS)))
 
 $(BIN):
-	mkdir -p $@
+	$(PYTHON) -c "import os; os.makedirs('$(BIN)', exist_ok=True)"
 
-$(BIN)/reference: $(CORE) src/sequential/reference.c | $(BIN)
-	$(CC) $(CFLAGS) $^ -lm -o $@
-$(BIN)/omp_variants: $(CORE) src/openmp/omp_variants.c | $(BIN)
-	$(CC) $(CFLAGS) -fopenmp $^ -lm -o $@
-$(BIN)/sched_pthreads: $(CORE) src/pthreads/sched_pthreads.c | $(BIN)
-	$(CC) $(CFLAGS) -pthread $^ -lm -o $@
-$(BIN)/gen_ppm: tools/gen_ppm.c | $(BIN)
+# Instructor-supplied sequential reference runner (unchanged).
+$(BIN)/reference$(EXE): $(CORE) src/sequential/reference.c $(HDRS) | $(BIN)
+	$(CC) $(CFLAGS) $(filter %.c,$^) -lm -o $@
+# Project 4 sequential baseline: no OpenMP flag at all.
+$(BIN)/seq_variants$(EXE): $(VARCORE) src/sequential/seq_variants.c $(HDRS) | $(BIN)
+	$(CC) $(CFLAGS) $(filter %.c,$^) -lm -o $@
+# Project 4 parallel version: OpenMP tasks.
+$(BIN)/omp_variants$(EXE): $(VARCORE) src/openmp/omp_variants.c $(HDRS) | $(BIN)
+	$(CC) $(CFLAGS) -fopenmp $(filter %.c,$^) -lm -o $@
+# Extra (Project-5-style) Pthreads scheduler, kept as is.
+$(BIN)/sched_pthreads$(EXE): $(CORE) src/pthreads/sched_pthreads.c $(HDRS) | $(BIN)
+	$(CC) $(CFLAGS) -pthread $(filter %.c,$^) -lm -o $@
+$(BIN)/gen_ppm$(EXE): tools/gen_ppm.c | $(BIN)
 	$(CC) $(CFLAGS) $^ -o $@
+$(BIN)/check_app4$(EXE): $(CORE) tests/check_app4.c $(HDRS) | $(BIN)
+	$(CC) $(CFLAGS) $(filter %.c,$^) -lm -o $@
 
-# make run [IMAGES=4 WIDTH=1600 HEIGHT=1200 THREADS=4 VARIANTS=12]
-# Generates IMAGES synthetic inputs, runs the sequential reference, then the parallel
-# version (omp_variants), and prints a side-by-side comparison.
-# Use INPUTS="a.ppm b.ppm" to run on your own images instead of generated ones.
-IMAGES   ?= 4
-WIDTH    ?= 1600
-HEIGHT   ?= 1200
-THREADS  ?= $(shell nproc)
 VARIANTS ?= 12
 RUNDIR   ?= run_out
+INPUTS   ?= inputs/synth-1920x1080-1.ppm inputs/synth-1920x1080-2.ppm
 
-run: $(BIN)/reference $(BIN)/omp_variants $(BIN)/gen_ppm
-	@set -e; mkdir -p $(RUNDIR)/in $(RUNDIR)/seq; \
-	inputs="$(INPUTS)"; \
-	if [ -z "$$inputs" ]; then \
-	  for i in $$(seq 1 $(IMAGES)); do ./$(BIN)/gen_ppm $(WIDTH) $(HEIGHT) $$i $(RUNDIR)/in/img$$i.ppm; done; \
-	  inputs="$$(ls $(RUNDIR)/in/img*.ppm | head -n $(IMAGES))"; \
-	fi; \
-	echo "== Sequential (reference) =="; \
-	./$(BIN)/reference $(RUNDIR)/seq $$inputs | tee $(RUNDIR)/seq.log; \
-	echo; echo "== Parallel (omp_variants, $(THREADS) threads, $(VARIANTS) variants/source) =="; \
-	./$(BIN)/omp_variants $(RUNDIR) $(THREADS) $(VARIANTS) $$inputs | tee $(RUNDIR)/par.log; \
-	echo; echo "== Comparison =="; \
-	seq_s=$$(sed -n 's/.*full program: \([0-9.]*\) s.*/\1/p' $(RUNDIR)/seq.log); \
-	par_ms=$$(sed -n 's/.*omp tasks \([0-9.]*\) ms.*/\1/p' $(RUNDIR)/par.log); \
-	omp_seq_ms=$$(sed -n 's/.*| seq \([0-9.]*\) ms.*/\1/p' $(RUNDIR)/par.log); \
-	awk -v s="$$seq_s" -v p="$$par_ms" -v o="$$omp_seq_ms" 'BEGIN { \
-	  printf "reference (sequential)       : %9.1f ms\n", s*1000; \
-	  printf "omp_variants sequential pass : %9.1f ms\n", o; \
-	  printf "omp_variants parallel (tasks): %9.1f ms\n", p; \
-	  printf "speedup vs omp sequential    : %9.2fx\n", o/p; \
-	  printf "speedup vs reference         : %9.2fx\n", s*1000/p }'; \
-	echo "(omp_variants uses a richer recipe than reference, so its own sequential pass is the like-for-like baseline)"
+# Convert the Creative Space PNGs (checked against dataset.json) and generate synthetic sources.
+inputs: $(BIN)/gen_ppm$(EXE)
+	$(PYTHON) tools/prepare_inputs.py
+
+# Correctness checks (dataset.json app4 pixels; omp == sequential on every sample image with
+# several thread counts; standalone seq_variants files byte-identical to omp_variants files).
+check: all
+	$(PYTHON) tools/check.py --threads $(THREADS) --variants $(VARIANTS)
+
+# make run [THREADS=8 VARIANTS=24 INPUTS="a.ppm b.ppm"]: the standalone sequential program,
+# then the OpenMP task program (which re-times its own sequential pass for the speedup).
+run: all
+	$(BIN)/seq_variants$(EXE) $(RUNDIR)/seq_only $(VARIANTS) $(INPUTS)
+	$(BIN)/omp_variants$(EXE) $(RUNDIR) $(THREADS) $(VARIANTS) $(INPUTS)
+
+# Full experiments -> results/results.csv, results/*.png, results/results.md
+bench: all
+	$(PYTHON) bench/run_experiments.py
 
 clean:
-	rm -rf $(BIN)
+	$(PYTHON) -c "import shutil; [shutil.rmtree(d, True) for d in ('$(BIN)', '$(RUNDIR)')]"
+
+.PHONY: all inputs check run bench clean
