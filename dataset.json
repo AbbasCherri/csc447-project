@@ -1,0 +1,436 @@
+{
+  "schema_version": 2,
+  "images": [
+    {
+      "name": "constant",
+      "file": "constant.png",
+      "dimensions": [
+        17,
+        13
+      ],
+      "sha256": "bc5a4e404209eab25f909cb2e0cf000737ff2824fdb3a3dd032b944aae9d0b88"
+    },
+    {
+      "name": "impulse",
+      "file": "impulse.png",
+      "dimensions": [
+        17,
+        13
+      ],
+      "sha256": "0c539f264e87c43dd7d818ef9f98ee59787755a1e92f18fa12012ac261c4047e"
+    },
+    {
+      "name": "thin-horizontal",
+      "file": "thin-horizontal.png",
+      "dimensions": [
+        17,
+        1
+      ],
+      "sha256": "f925b446ee19ab66848c384621338e9aa432d24732cab0014199479dd1e45b26"
+    },
+    {
+      "name": "thin-vertical",
+      "file": "thin-vertical.png",
+      "dimensions": [
+        1,
+        17
+      ],
+      "sha256": "7866e3ae22a32bf78d8e8f4a271dcf26792b4330d9c9184edb18b3a83f993e57"
+    },
+    {
+      "name": "odd-gradient",
+      "file": "odd-gradient.png",
+      "dimensions": [
+        257,
+        129
+      ],
+      "sha256": "cda6712994d520db70297b61cd00e9e97903ddafce934f6750a274c1d4848cd4"
+    },
+    {
+      "name": "small",
+      "file": "small.png",
+      "dimensions": [
+        64,
+        48
+      ],
+      "sha256": "b7f3ec4f2e5e0ea0f0b9956c31651f349cfa8d103e9b3be9b894cb9dbb33b240"
+    },
+    {
+      "name": "large",
+      "file": "large.png",
+      "dimensions": [
+        1024,
+        768
+      ],
+      "sha256": "a2086c498123427341190655f685a951e57f70efde28511076fcf50b84e6e72e"
+    },
+    {
+      "name": "checker",
+      "file": "checker.png",
+      "dimensions": [
+        33,
+        25
+      ],
+      "sha256": "f223a6f85df7a4fe0f64a0e0197ec533b09baa03d38c9162898be75fb6dfc400"
+    }
+  ],
+  "assignments": {
+    "app1": [
+      {
+        "input": "small",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "large",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      }
+    ],
+    "app2": [
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 13,
+          "resize_height": 7,
+          "preserve_aspect": false,
+          "interpolation": "bilinear"
+        }
+      },
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 320,
+          "resize_height": 240,
+          "preserve_aspect": false,
+          "interpolation": "bilinear"
+        }
+      },
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 640,
+          "resize_height": 480,
+          "preserve_aspect": false,
+          "interpolation": "bilinear"
+        }
+      }
+    ],
+    "app3": [
+      {
+        "input": "constant",
+        "options": {
+          "filters": [
+            "denoise"
+          ]
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "filters": [
+            "sharpen"
+          ]
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      },
+      {
+        "input": "impulse",
+        "options": {
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "impulse",
+        "options": {
+          "filters": [
+            "sharpen"
+          ]
+        }
+      }
+    ],
+    "app4": [
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 160,
+          "brightness": -20
+        },
+        "expected_pixel": [
+          10,
+          40,
+          70
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 320,
+          "brightness": -20
+        },
+        "expected_pixel": [
+          10,
+          40,
+          70
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 640,
+          "brightness": -20
+        },
+        "expected_pixel": [
+          10,
+          40,
+          70
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 160,
+          "brightness": -10
+        },
+        "expected_pixel": [
+          20,
+          50,
+          80
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 320,
+          "brightness": -10
+        },
+        "expected_pixel": [
+          20,
+          50,
+          80
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 640,
+          "brightness": -10
+        },
+        "expected_pixel": [
+          20,
+          50,
+          80
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 160,
+          "brightness": 0
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 320,
+          "brightness": 0
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 640,
+          "brightness": 0
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 160,
+          "brightness": 10
+        },
+        "expected_pixel": [
+          40,
+          70,
+          100
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10
+        },
+        "expected_pixel": [
+          40,
+          70,
+          100
+        ]
+      },
+      {
+        "input": "constant",
+        "options": {
+          "resize_width": 640,
+          "brightness": 10
+        },
+        "expected_pixel": [
+          40,
+          70,
+          100
+        ]
+      }
+    ],
+    "app5": [
+      {
+        "input": "small",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "large",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      }
+    ],
+    "app6": [
+      {
+        "input": "small",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "large",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      }
+    ],
+    "app7": [
+      {
+        "input": "odd-gradient",
+        "options": {
+          "brightness": 13
+        }
+      },
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 13,
+          "resize_height": 7,
+          "preserve_aspect": false,
+          "interpolation": "nearest"
+        }
+      },
+      {
+        "input": "constant",
+        "options": {
+          "filters": [
+            "denoise"
+          ]
+        },
+        "expected_pixel": [
+          30,
+          60,
+          90
+        ]
+      }
+    ],
+    "app8": [
+      {
+        "input": "small",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "odd-gradient",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      },
+      {
+        "input": "large",
+        "options": {
+          "resize_width": 320,
+          "brightness": 10,
+          "filters": [
+            "denoise"
+          ]
+        }
+      }
+    ]
+  }
+}
