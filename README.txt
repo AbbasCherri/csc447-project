@@ -24,7 +24,9 @@ src/pthreads/sched_pthreads.c        Extra Pthreads job-scheduling program (not 
                                      Project 4 requirement).
 tests/check_app4.c                   Conformance test vs dataset.json "app4" expected pixels.
 tools/prepare_inputs.py              Converts the Creative Space PNGs to PPM (SHA-256 checked
-                                     against dataset.json) and generates synthetic sources.
+                                     against dataset.json; stdlib PNG decoder, no Pillow)
+                                     and generates synthetic sources.
+tools/demo.py                        Live-demo sequence used by "make demo".
 tools/gen_ppm.c                      Deterministic synthetic PPM generator.
 tools/check.py                       Runs all correctness checks.
 bench/run_experiments.py             Runs all experiments, writes results/ (CSV, tables, plots).
@@ -37,12 +39,25 @@ Makefile                             Build and convenience targets.
 - C17 compiler with OpenMP:  gcc (tested: gcc 16.2.0, MSYS2 UCRT64, Windows 11).
     Windows : MSYS2 -> pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
               (use "mingw32-make" from PowerShell/cmd, or "make" inside an MSYS2 shell)
-    Linux/WSL: sudo apt install build-essential python3-pip
-- Python 3 with Pillow and matplotlib (input conversion, checks, plots):
-    pip install pillow matplotlib
+    Linux/WSL: sudo apt install build-essential python3
+- Python 3 (standard library only) for input preparation, checks and the demo.
+  The PNG samples are decoded with Python's zlib module; Pillow is NOT needed.
+- Optional: matplotlib, only to redraw the plots (pip install matplotlib). Without it
+  "make bench" still writes results.csv and results.md and skips the plots.
 
 
-3. Build
+3. One command (Linux)
+----------------------
+    make demo
+
+Builds everything, prepares the inputs, runs every correctness check (section 7) and then
+the live-demo sequence: the sequential program and the OpenMP program on the Creative
+Space large.png, OpenMP with 2 threads and with all threads, a SHA-256 comparison of all
+outputs, and the dataset.json cases. Needs only gcc, make and python3. Use
+"make demo THREADS=8" to choose the thread count (default: all logical cores).
+
+
+4. Build
 --------
     make                     (Linux/WSL/MSYS2 shell)
     mingw32-make CC=gcc      (Windows PowerShell/cmd)
@@ -60,7 +75,7 @@ Executables go to build/. Exact compile command of the two Project 4 programs:
 are build\seq_variants.exe etc.)
 
 
-4. Input preparation
+5. Input preparation
 --------------------
     make inputs              (= python tools/prepare_inputs.py)
 
@@ -69,11 +84,12 @@ Creates inputs/:
   (.ppm) - the Creative Space samples, converted from the PNGs after checking each file's
   SHA-256 and size against dataset.json.
 - synth-WxH-1.ppm, synth-WxH-2.ppm for 640x480, 1280x720, 1920x1080, 2560x1440, 3840x2160.
-Any other image can be converted to binary RGB PPM with Pillow:
-    python -c "from PIL import Image; Image.open('in.jpg').convert('RGB').save('in.ppm')"
+Any other image must first be converted to binary RGB PPM (P6), e.g. with
+ImageMagick "convert in.jpg in.ppm" or, if Pillow is installed,
+    python3 -c "from PIL import Image; Image.open('in.jpg').convert('RGB').save('in.ppm')"
 
 
-5. Running
+6. Running
 ----------
     build/seq_variants OUTDIR VARIANTS in1.ppm [in2.ppm ...]
     build/omp_variants OUTDIR THREADS VARIANTS in1.ppm [in2.ppm ...]
@@ -98,7 +114,7 @@ Variant v of every source (pure function of v, so runs are deterministic):
 3, 4 and 5 are pairwise coprime, so all 60 possible variants are distinct.
 
 
-6. Reproducing one correctness test
+7. Reproducing one correctness test
 -----------------------------------
     make check               (= python tools/check.py)
 
@@ -116,7 +132,7 @@ A single manual test:
     -> last line of the report: "check: all outputs identical to sequential"
 
 
-7. Reproducing the main experiments
+8. Reproducing the main experiments
 -----------------------------------
     make bench               (= python bench/run_experiments.py, about 5 minutes)
     python bench/run_experiments.py --quick       (smoke test, about 30 s)
@@ -131,7 +147,7 @@ throughput_vs_resolution.png. Configurations (median of 7 repetitions each):
   D samples    : the 8 Creative Space samples, 12 variants each, all threads
 
 
-8. Timing method
+9. Timing method
 ----------------
 Wall-clock time (QueryPerformanceCounter on Windows, CLOCK_MONOTONIC elsewhere).
 Both versions start the timer before the first source image is loaded and stop it after

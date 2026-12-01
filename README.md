@@ -29,10 +29,11 @@ Build outputs go to `build/`, inputs to `inputs/`, run outputs to `run_out/` (al
 
 ## Quick start
 
-Needs gcc with OpenMP and Python 3 with Pillow + matplotlib. On Windows use
-`mingw32-make` (MSYS2 UCRT64 gcc) instead of `make`.
+Needs gcc with OpenMP, make and Python 3 (standard library only; matplotlib is optional and
+only redraws plots). On Windows use `mingw32-make` (MSYS2 UCRT64 gcc) instead of `make`.
 
 ```sh
+make demo       # ONE command: build, inputs, all checks, live-demo sequence
 make            # build everything into build/
 make inputs     # convert Creative Space PNGs + generate synthetic sources into inputs/
 make check      # correctness: dataset.json app4 pixels, omp == sequential, seq files == omp files

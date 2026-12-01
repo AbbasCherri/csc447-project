@@ -13,7 +13,7 @@ THREADS ?= $(NUMBER_OF_PROCESSORS)
 else
 EXE     :=
 PYTHON  ?= python3
-THREADS ?= $(shell nproc)
+THREADS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 endif
 
 PROGS := reference seq_variants omp_variants sched_pthreads gen_ppm check_app4
@@ -58,6 +58,14 @@ run: all
 	$(BIN)/seq_variants$(EXE) $(RUNDIR)/seq_only $(VARIANTS) $(INPUTS)
 	$(BIN)/omp_variants$(EXE) $(RUNDIR) $(THREADS) $(VARIANTS) $(INPUTS)
 
+# ONE command for demo day: build everything, prepare the inputs (no Pillow needed), run every
+# correctness check, then the live-demo sequence (sequential vs OpenMP on large.png with 2 and
+# THREADS threads, output hashes, dataset.json cases). Needs only gcc, make and python3.
+demo: all
+	$(PYTHON) tools/prepare_inputs.py
+	$(PYTHON) tools/check.py --threads $(THREADS) --variants $(VARIANTS)
+	$(PYTHON) tools/demo.py --threads $(THREADS)
+
 # Full experiments -> results/results.csv, results/*.png, results/results.md
 bench: all
 	$(PYTHON) bench/run_experiments.py
@@ -65,4 +73,4 @@ bench: all
 clean:
 	$(PYTHON) -c "import shutil; [shutil.rmtree(d, True) for d in ('$(BIN)', '$(RUNDIR)')]"
 
-.PHONY: all inputs check run bench clean
+.PHONY: all inputs check run demo bench clean

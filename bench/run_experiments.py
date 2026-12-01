@@ -121,9 +121,15 @@ def line(ax, x, y, color, label, dashed=False):
 
 
 def plots(rows):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    """Draws the 4 PNG plots. Returns False (and draws nothing) if matplotlib is missing,
+    e.g. on a machine without Pillow; the CSV and markdown tables are still written."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib not installed: skipping plots (results.csv and results.md are written)")
+        return False
 
     def save(fig, name):
         fig.tight_layout()
@@ -176,6 +182,7 @@ def plots(rows):
         legend_row(ax)
         ax.set_xlim(right=max(mp) * 1.2)
         save(fig, "throughput_vs_resolution.png")
+    return True
 
 
 def markdown(rows, info):
@@ -258,9 +265,10 @@ def main():
     info = system_info(P)
     md = markdown(rows, info)
     (RESULTS / "results.md").write_text(md)
-    plots(rows)
+    drew = plots(rows)
     print("\n" + md)
-    print("Wrote results/results.csv, results/results.md and 4 plots in results/")
+    print("Wrote results/results.csv, results/results.md" + (" and 4 plots" if drew else "")
+          + " in results/")
     if any(r["status"] != "OK" for r in rows):
         sys.exit("Some configuration produced outputs that differ from sequential!")
 
